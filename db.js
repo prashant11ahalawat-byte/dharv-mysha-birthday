@@ -116,16 +116,78 @@ async function addRSVP({ name, attending, adults, kids, phone, message }) {
   const cleanPhone = (phone || '').trim();
   const cleanMessage = (message || '').trim();
 
+  // Deduplication / Smart Upsert:
+  // If the same family submits again (matching phone or matching name), update their existing RSVP instead of creating a duplicate!
   if (adapter === 'postgres') {
+    let checkRes;
+    if (cleanPhone) {
+      checkRes = await pgPool.query(
+        `SELECT id FROM rsvps WHERE phone = $1 OR LOWER(TRIM(name)) = LOWER(TRIM($2)) ORDER BY id DESC LIMIT 1`,
+        [cleanPhone, cleanName]
+      );
+    } else {
+      checkRes = await pgPool.query(
+        `SELECT id FROM rsvps WHERE LOWER(TRIM(name)) = LOWER(TRIM($1)) ORDER BY id DESC LIMIT 1`,
+        [cleanName]
+      );
+    }
+
+    if (checkRes.rows.length > 0) {
+      const existingId = checkRes.rows[0].id;
+      const updateRes = await pgPool.query(`
+        UPDATE rsvps 
+        SET name = $1, attending = $2, adults = $3, kids = $4, total_guests = $5, phone = $6, message = $7, created_at = $8
+        WHERE id = $9
+        RETURNING id, name, attending, adults, kids, total_guests, phone, message, created_at
+      `, [cleanName, isAttending, adultsNum, kidsNum, totalGuests, cleanPhone, cleanMessage, now, existingId]);
+      return { ...updateRes.rows[0], isUpdated: true };
+    }
+
     const res = await pgPool.query(`
       INSERT INTO rsvps (name, attending, adults, kids, total_guests, phone, message, created_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
       RETURNING id, name, attending, adults, kids, total_guests, phone, message, created_at
     `, [cleanName, isAttending, adultsNum, kidsNum, totalGuests, cleanPhone, cleanMessage, now]);
-    return res.rows[0];
+    return { ...res.rows[0], isUpdated: false };
   }
 
   if (adapter === 'better-sqlite3' || adapter === 'node:sqlite') {
+    let existing = null;
+    if (cleanPhone) {
+      existing = dbInstance.prepare(`
+        SELECT id FROM rsvps 
+        WHERE (phone != '' AND phone = ?) OR LOWER(TRIM(name)) = LOWER(TRIM(?))
+        ORDER BY id DESC LIMIT 1
+      `).get(cleanPhone, cleanName);
+    } else {
+      existing = dbInstance.prepare(`
+        SELECT id FROM rsvps 
+        WHERE LOWER(TRIM(name)) = LOWER(TRIM(?))
+        ORDER BY id DESC LIMIT 1
+      `).get(cleanName);
+    }
+
+    if (existing && existing.id) {
+      const updateStmt = dbInstance.prepare(`
+        UPDATE rsvps 
+        SET name = ?, attending = ?, adults = ?, kids = ?, total_guests = ?, phone = ?, message = ?, created_at = ?
+        WHERE id = ?
+      `);
+      updateStmt.run(cleanName, isAttending, adultsNum, kidsNum, totalGuests, cleanPhone, cleanMessage, now, existing.id);
+      return {
+        id: existing.id,
+        name: cleanName,
+        attending: isAttending,
+        adults: adultsNum,
+        kids: kidsNum,
+        total_guests: totalGuests,
+        phone: cleanPhone,
+        message: cleanMessage,
+        created_at: now,
+        isUpdated: true
+      };
+    }
+
     const stmt = dbInstance.prepare(`
       INSERT INTO rsvps (name, attending, adults, kids, total_guests, phone, message, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -140,11 +202,31 @@ async function addRSVP({ name, attending, adults, kids, phone, message }) {
       total_guests: totalGuests,
       phone: cleanPhone,
       message: cleanMessage,
-      created_at: now
+      created_at: now,
+      isUpdated: false
     };
   }
 
   // json-store
+  const existingIdx = jsonMemoryCache.findIndex(r => {
+    if (cleanPhone && r.phone && r.phone === cleanPhone) return true;
+    return (r.name || '').trim().toLowerCase() === cleanName.toLowerCase();
+  });
+
+  if (existingIdx !== -1) {
+    const existing = jsonMemoryCache[existingIdx];
+    existing.name = cleanName;
+    existing.attending = isAttending;
+    existing.adults = adultsNum;
+    existing.kids = kidsNum;
+    existing.total_guests = totalGuests;
+    existing.phone = cleanPhone;
+    existing.message = cleanMessage;
+    existing.created_at = now;
+    saveJSONStore();
+    return { ...existing, isUpdated: true };
+  }
+
   const nextId = jsonMemoryCache.length > 0
     ? Math.max(...jsonMemoryCache.map(r => r.id || 0)) + 1
     : 1;
@@ -158,7 +240,8 @@ async function addRSVP({ name, attending, adults, kids, phone, message }) {
     total_guests: totalGuests,
     phone: cleanPhone,
     message: cleanMessage,
-    created_at: now
+    created_at: now,
+    isUpdated: false
   };
 
   jsonMemoryCache.unshift(newRecord);

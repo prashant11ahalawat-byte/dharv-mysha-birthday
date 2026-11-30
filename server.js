@@ -204,7 +204,7 @@ app.post('/api/rsvp', async (req, res) => {
       message: cleanMessage
     });
 
-    console.log('🎉 [NEW RSVP RECORDED]:', JSON.stringify({
+    console.log(saved.isUpdated ? '🔄 [RSVP UPDATED]:' : '🎉 [NEW RSVP RECORDED]:', JSON.stringify({
       id: saved.id,
       name: saved.name,
       attending: saved.attending ? 'YES' : 'NO',
@@ -212,12 +212,17 @@ app.post('/api/rsvp', async (req, res) => {
       kids: saved.kids,
       phone: saved.phone,
       message: saved.message,
-      submittedAt: saved.created_at
+      submittedAt: saved.created_at,
+      isUpdated: !!saved.isUpdated
     }));
 
-    const responseMsg = isAttending
-      ? `Popcorn is ready! Thanks ${cleanName}, we can't wait to see you and your family at PVR Cinemas!`
-      : `Thank you for letting us know, ${cleanName}. You will be dearly missed!`;
+    const responseMsg = saved.isUpdated
+      ? (isAttending
+          ? `RSVP Updated! Thanks ${cleanName}, we have updated your seats (${adultsNum + kidsNum} guests) for Dharv & Mysha's Movie Party!`
+          : `RSVP Updated! Thank you for letting us know, ${cleanName}. We will miss you!`)
+      : (isAttending
+          ? `Popcorn is ready! Thanks ${cleanName}, we can't wait to see you and your family at PVR Cinemas!`
+          : `Thank you for letting us know, ${cleanName}. You will be dearly missed!`);
 
     return res.status(201).json({
       success: true,
