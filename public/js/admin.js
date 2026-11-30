@@ -352,4 +352,101 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionStorage.removeItem('admin_token');
     showLoginGate();
   });
+
+  // 8. Manual Add Guest Modal & Form
+  const btnOpenAddModal = document.getElementById('btn-open-add-modal');
+  const addModal = document.getElementById('add-guest-modal');
+  const btnCloseModal = document.getElementById('btn-close-modal');
+  const btnCancelModal = document.getElementById('btn-cancel-modal');
+  const manualForm = document.getElementById('manual-add-form');
+  const manualAttending = document.getElementById('manual-attending');
+  const manualCountsWrap = document.getElementById('manual-counts-wrap');
+  const manualError = document.getElementById('manual-add-error');
+  const btnSubmitManual = document.getElementById('btn-submit-manual');
+
+  if (btnOpenAddModal && addModal) {
+    btnOpenAddModal.addEventListener('click', () => {
+      addModal.style.display = 'flex';
+      if (manualForm) manualForm.reset();
+      if (manualCountsWrap) manualCountsWrap.style.display = 'grid';
+      if (manualError) manualError.style.display = 'none';
+      const nameInput = document.getElementById('manual-name');
+      if (nameInput) nameInput.focus();
+    });
+
+    const closeModal = () => {
+      addModal.style.display = 'none';
+    };
+
+    if (btnCloseModal) btnCloseModal.addEventListener('click', closeModal);
+    if (btnCancelModal) btnCancelModal.addEventListener('click', closeModal);
+
+    addModal.addEventListener('click', (e) => {
+      if (e.target === addModal) closeModal();
+    });
+
+    if (manualAttending && manualCountsWrap) {
+      manualAttending.addEventListener('change', () => {
+        manualCountsWrap.style.display = manualAttending.value === 'yes' ? 'grid' : 'none';
+      });
+    }
+
+    if (manualForm) {
+      manualForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const name = (document.getElementById('manual-name')?.value || '').trim();
+        const isAttending = manualAttending?.value === 'yes';
+        const adults = isAttending ? (parseInt(document.getElementById('manual-adults')?.value, 10) || 0) : 0;
+        const kids = isAttending ? (parseInt(document.getElementById('manual-kids')?.value, 10) || 0) : 0;
+        const phone = (document.getElementById('manual-phone')?.value || '').trim();
+        const message = (document.getElementById('manual-message')?.value || '').trim();
+
+        if (!name) {
+          if (manualError) {
+            manualError.textContent = 'Please enter guest / family name.';
+            manualError.style.display = 'block';
+          }
+          return;
+        }
+
+        if (isAttending && adults + kids < 1) {
+          if (manualError) {
+            manualError.textContent = 'Please enter at least 1 guest (adult or kid).';
+            manualError.style.display = 'block';
+          }
+          return;
+        }
+
+        if (btnSubmitManual) {
+          btnSubmitManual.disabled = true;
+          btnSubmitManual.textContent = 'Saving...';
+        }
+        if (manualError) manualError.style.display = 'none';
+
+        try {
+          const res = await fetch('/api/rsvp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, attending: isAttending, adults, kids, phone, message })
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            throw new Error(data.error || 'Failed to save guest.');
+          }
+          closeModal();
+          loadDashboardData();
+        } catch (err) {
+          if (manualError) {
+            manualError.textContent = err.message;
+            manualError.style.display = 'block';
+          }
+        } finally {
+          if (btnSubmitManual) {
+            btnSubmitManual.disabled = false;
+            btnSubmitManual.textContent = 'Save Guest';
+          }
+        }
+      });
+    }
+  }
 });

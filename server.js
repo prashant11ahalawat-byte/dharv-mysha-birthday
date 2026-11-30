@@ -7,7 +7,7 @@ const db = require('./db');
 const app = express();
 
 // Initialize database
-db.initDB();
+db.initDB().catch(err => console.error('DB init failed:', err));
 
 // Middleware
 app.use(express.json({ limit: '100kb' }));
@@ -93,9 +93,9 @@ app.get('/api/event-info', (req, res) => {
 });
 
 // Public Wishes Endpoint for Floating Marquee
-app.get('/api/wishes', (req, res) => {
+app.get('/api/wishes', async (req, res) => {
   try {
-    const dbWishes = db.getPublicWishes() || [];
+    const dbWishes = (await db.getPublicWishes()) || [];
     // Cheerful default starter wishes to display immediately
     const starterWishes = [
       { name: "Vivaan", message: "Can't wait to slide and watch the movie with Dharv! 🛝🍿" },
@@ -139,7 +139,7 @@ app.get('/api/party.ics', (req, res) => {
 const recentSubmissions = new Map();
 
 // RSVP Submission Endpoint
-app.post('/api/rsvp', (req, res) => {
+app.post('/api/rsvp', async (req, res) => {
   try {
     const { name, attending, adults, kids, phone, message } = req.body;
 
@@ -195,7 +195,7 @@ app.post('/api/rsvp', (req, res) => {
     }
 
     // Persist to database
-    const saved = db.addRSVP({
+    const saved = await db.addRSVP({
       name: cleanName,
       attending: isAttending,
       adults: adultsNum,
@@ -203,6 +203,17 @@ app.post('/api/rsvp', (req, res) => {
       phone: cleanPhone,
       message: cleanMessage
     });
+
+    console.log('🎉 [NEW RSVP RECORDED]:', JSON.stringify({
+      id: saved.id,
+      name: saved.name,
+      attending: saved.attending ? 'YES' : 'NO',
+      adults: saved.adults,
+      kids: saved.kids,
+      phone: saved.phone,
+      message: saved.message,
+      submittedAt: saved.created_at
+    }));
 
     const responseMsg = isAttending
       ? `Popcorn is ready! Thanks ${cleanName}, we can't wait to see you and your family at PVR Cinemas!`
@@ -293,10 +304,10 @@ app.post('/api/admin/logout', (req, res) => {
 });
 
 // Admin Dashboard Data
-app.get('/api/admin/data', requireAdminAuth, (req, res) => {
+app.get('/api/admin/data', requireAdminAuth, async (req, res) => {
   try {
-    const summary = db.getSummaryMetrics();
-    const rsvps = db.getAllRSVPs();
+    const summary = await db.getSummaryMetrics();
+    const rsvps = await db.getAllRSVPs();
     res.json({ summary, rsvps });
   } catch (err) {
     console.error('Error fetching admin data:', err);
@@ -305,9 +316,9 @@ app.get('/api/admin/data', requireAdminAuth, (req, res) => {
 });
 
 // Admin CSV Export
-app.get('/api/admin/export-csv', requireAdminAuth, (req, res) => {
+app.get('/api/admin/export-csv', requireAdminAuth, async (req, res) => {
   try {
-    const rsvps = db.getAllRSVPs();
+    const rsvps = await db.getAllRSVPs();
 
     // CSV header row
     const headers = ['ID', 'Name', 'Status', 'Adults', 'Kids', 'Total Guests', 'Phone', 'Wishes / Message', 'Submitted At'];
@@ -344,9 +355,9 @@ app.get('/api/admin/export-csv', requireAdminAuth, (req, res) => {
 });
 
 // Admin Delete RSVP (optional cleanup)
-app.delete('/api/admin/rsvp/:id', requireAdminAuth, (req, res) => {
+app.delete('/api/admin/rsvp/:id', requireAdminAuth, async (req, res) => {
   try {
-    const success = db.deleteRSVP(req.params.id);
+    const success = await db.deleteRSVP(req.params.id);
     if (success) {
       res.json({ success: true, message: 'Entry removed.' });
     } else {
