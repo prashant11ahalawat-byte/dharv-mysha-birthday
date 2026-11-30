@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   let currentRSVPs = [];
   let authToken = sessionStorage.getItem('admin_token') || '';
+  let autoRefreshInterval = null;
 
   // 1. Check Initial Authentication Status
   checkAuthStatus();
@@ -49,6 +50,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function showLoginGate() {
+    if (autoRefreshInterval) {
+      clearInterval(autoRefreshInterval);
+      autoRefreshInterval = null;
+    }
     dashboard.style.display = 'none';
     loginGate.style.display = 'flex';
     if (pinInput) {
@@ -61,6 +66,10 @@ document.addEventListener('DOMContentLoaded', () => {
     loginGate.style.display = 'none';
     dashboard.style.display = 'block';
     loadDashboardData();
+    // Auto-refresh metrics and guest list every 5 seconds
+    if (!autoRefreshInterval) {
+      autoRefreshInterval = setInterval(loadDashboardData, 5000);
+    }
   }
 
   // 2. PIN Login Handler
@@ -134,7 +143,19 @@ document.addEventListener('DOMContentLoaded', () => {
       currentRSVPs = rsvps || [];
 
       renderMetrics(summary);
-      renderTable(currentRSVPs);
+      
+      const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      if (query) {
+        const filtered = currentRSVPs.filter(r => {
+          const name = (r.name || '').toLowerCase();
+          const phone = (r.phone || '').toLowerCase();
+          const message = (r.message || '').toLowerCase();
+          return name.includes(query) || phone.includes(query) || message.includes(query);
+        });
+        renderTable(filtered);
+      } else {
+        renderTable(currentRSVPs);
+      }
 
     } catch (err) {
       console.error('Error loading admin data:', err);
